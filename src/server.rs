@@ -157,11 +157,17 @@ async fn process_message(msg: Message, state: &Arc<ServerState>) -> Message {
                             let path_str = path.to_string_lossy().to_string();
                             info!("Saved image: {} ({} bytes)", path_str, bytes.len());
 
-                            // Update clipboard with path
-                            if let Err(e) = clipboard::write_string(&path_str) {
-                                warn!("Failed to update clipboard: {}", e);
+                            // Update clipboard with actual image data
+                            if let Err(e) = clipboard::write_image(&bytes, &format) {
+                                warn!("Failed to update clipboard with image: {}", e);
+                                // Fall back to writing path as text
+                                if let Err(e2) = clipboard::write_string(&path_str) {
+                                    warn!("Failed to update clipboard with path: {}", e2);
+                                } else {
+                                    info!("Clipboard updated with path (fallback)");
+                                }
                             } else {
-                                info!("Clipboard updated with path");
+                                info!("Clipboard updated with image");
                             }
 
                             // Update state

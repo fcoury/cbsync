@@ -1,10 +1,10 @@
 # cbsync
 
-Sync clipboard images between Macs over SSH.
+Sync clipboard images between macOS and Linux machines over SSH.
 
 ## The Problem
 
-When SSHing from a laptop to a desktop Mac, pasting images into CLI tools doesn't work. There's no standard protocol for binary clipboard data over SSH - TTY only handles text, and OSC 52 (which terminals like Ghostty support) is limited to text as well.
+When SSHing from one machine to another, pasting images into CLI tools doesn't work. There's no standard protocol for binary clipboard data over SSH - TTY only handles text, and OSC 52 (which terminals like Ghostty support) is limited to text as well.
 
 This means when using tools like Claude Code or other CLI applications that accept images, you have to:
 1. Save the screenshot locally
@@ -14,10 +14,16 @@ This means when using tools like Claude Code or other CLI applications that acce
 ## The Solution
 
 cbsync runs a daemon on both machines:
-- **Listener** on the main Mac (SSH host) - receives images and saves them
-- **Sender** on the laptop - watches clipboard and sends images automatically
+- **Receiver** runs `cbsync listen` - receives images and updates clipboard
+- **Sender** runs `cbsync serve` - watches clipboard and sends images automatically
 
-When you copy a screenshot on your laptop, cbsync automatically transfers it through the SSH tunnel and puts the file path in the clipboard on your main Mac, ready to paste.
+When you copy a screenshot on the **sender**, cbsync automatically transfers it through the SSH tunnel and puts the image directly in the clipboard on the **receiver**, ready to paste with Ctrl+V.
+
+**Supported combinations:**
+- macOS → macOS
+- macOS → Linux
+- Linux → macOS
+- Linux → Linux
 
 ## Installation
 
@@ -29,15 +35,29 @@ cd cbsync
 cargo build --release
 ```
 
+### Linux dependencies
+
+On Linux, you may need clipboard dependencies:
+
+```bash
+# Debian/Ubuntu
+sudo apt install xclip        # X11
+sudo apt install wl-clipboard # Wayland
+
+# Fedora
+sudo dnf install xclip        # X11
+sudo dnf install wl-clipboard # Wayland
+```
+
 ### Install as daemon
 
-On your **main Mac** (the one you SSH into):
+On the **receiver** (the machine you SSH into):
 
 ```bash
 cargo run --release -- install listen
 ```
 
-On your **laptop** (the one you SSH from):
+On the **sender** (the machine you SSH from):
 
 ```bash
 cargo run --release -- install serve
@@ -45,7 +65,7 @@ cargo run --release -- install serve
 
 ## Setup
 
-### 1. Configure SSH (on laptop)
+### 1. Configure SSH (on sender)
 
 Run the setup command to configure SSH port forwarding:
 
@@ -55,7 +75,7 @@ cbsync setup <ssh-host-alias>
 
 For example:
 ```bash
-cbsync setup main-mac
+cbsync setup my-server
 ```
 
 This will:
@@ -65,13 +85,13 @@ This will:
 If the SSH host doesn't exist in your config, you'll need to add it:
 
 ```
-Host main-mac
-  HostName 192.168.1.100  # or your Mac's IP/hostname
+Host my-server
+  HostName 192.168.1.100  # or your machine's IP/hostname
   User yourusername
   LocalForward 2427 localhost:2427
 ```
 
-### 2. Start the listener (on main Mac)
+### 2. Start the listener (on receiver)
 
 ```bash
 cbsync listen
@@ -82,15 +102,15 @@ Or install as a daemon that starts automatically:
 cbsync install listen
 ```
 
-### 3. SSH to your main Mac (from laptop)
+### 3. SSH to the receiver (from sender)
 
 ```bash
-ssh main-mac
+ssh my-server
 ```
 
 The SSH connection must be active for the port forward to work.
 
-### 4. Start the sender (on laptop)
+### 4. Start the sender daemon (on sender)
 
 ```bash
 cbsync serve
@@ -105,12 +125,12 @@ cbsync install serve
 
 Once both daemons are running and you have an active SSH connection:
 
-1. **Copy a screenshot** on your laptop (Cmd+Shift+4, etc.)
-2. The image is **automatically transferred** to your main Mac
-3. The **file path** is copied to your main Mac's clipboard
-4. **Paste the path** into any CLI tool
+1. **Copy a screenshot** on the sender (Cmd+Shift+4 on macOS, or your screenshot tool)
+2. The image is **automatically transferred** to the receiver
+3. The **image is placed in the clipboard** on the receiver
+4. **Ctrl+V** to paste the image into CLI tools like Claude Code
 
-Images are saved to `/tmp/clipboard-sync/` with timestamps.
+Images are also saved to `/tmp/clipboard-sync/` with timestamps.
 
 ### Manual send
 
@@ -132,22 +152,22 @@ cbsync config        # Show current configuration
 
 | Command | Description |
 |---------|-------------|
-| `cbsync listen` | Start listener (on main Mac) |
-| `cbsync serve` | Start sender daemon (on laptop) |
+| `cbsync listen` | Start listener (on receiver) |
+| `cbsync serve` | Start sender daemon (on sender) |
 | `cbsync send` | Send current clipboard image once |
 | `cbsync status` | Check connection to listener |
 | `cbsync setup <host>` | Configure SSH and save settings |
 | `cbsync config` | Show current configuration |
-| `cbsync install listen` | Install listener as LaunchAgent |
-| `cbsync install serve` | Install sender as LaunchAgent |
-| `cbsync uninstall` | Remove LaunchAgent daemon |
+| `cbsync install listen` | Install listener as system daemon |
+| `cbsync install serve` | Install sender as system daemon |
+| `cbsync uninstall` | Remove daemon |
 | `cbsync daemon-status` | Show daemon installation status |
 
 ## Architecture
 
 ```
 ┌─────────────────────────────────────────────────────────────────┐
-│                         LAPTOP (mba)                            │
+│                           SENDER                                │
 │  ┌─────────────────┐      ┌─────────────────────────────────┐  │
 │  │   Clipboard     │      │        cbsync serve             │  │
 │  │  (screenshot)   │─────▶│   watches clipboard for images  │  │
@@ -165,18 +185,18 @@ cbsync config        # Show current configuration
                               LocalForward 2427
                                            │
 ┌──────────────────────────────────────────┼──────────────────────┐
-│                      MAIN MAC (m3pro)    │                      │
+│                         RECEIVER         │                      │
 │                           ┌──────────────▼──────────────────┐  │
 │                           │      localhost:2427             │  │
-│                           │     (forwarded from laptop)     │  │
+│                           │     (forwarded from sender)     │  │
 │                           └──────────────┬──────────────────┘  │
 │                                          │                      │
 │                                          ▼                      │
 │  ┌─────────────────┐      ┌─────────────────────────────────┐  │
 │  │   Clipboard     │      │       cbsync listen             │  │
-│  │  (file path)    │◀─────│   receives images via TCP       │  │
+│  │    (image)      │◀─────│   receives images via TCP       │  │
 │  └─────────────────┘      │   saves to /tmp/clipboard-sync  │  │
-│                           │   copies path to clipboard      │  │
+│                           │   copies image to clipboard     │  │
 │                           └─────────────────────────────────┘  │
 └─────────────────────────────────────────────────────────────────┘
 ```
@@ -196,11 +216,25 @@ Images are verified using SHA256 hashes to detect corruption and duplicates.
 
 ## Files
 
+### macOS
+
 | Path | Description |
 |------|-------------|
 | `~/.config/cbsync/config.toml` | Configuration file |
-| `~/Library/LaunchAgents/com.cbsync.listen.plist` | Listener daemon (main Mac) |
-| `~/Library/LaunchAgents/com.cbsync.serve.plist` | Sender daemon (laptop) |
+| `~/Library/LaunchAgents/com.cbsync.listen.plist` | Listener daemon |
+| `~/Library/LaunchAgents/com.cbsync.serve.plist` | Sender daemon |
+| `/tmp/cbsync-listen.log` | Listener logs |
+| `/tmp/cbsync-serve.log` | Sender logs |
+| `/tmp/clipboard-sync/` | Saved images |
+| `/usr/local/bin/cbsync` | Installed binary |
+
+### Linux
+
+| Path | Description |
+|------|-------------|
+| `~/.config/cbsync/config.toml` | Configuration file |
+| `~/.config/systemd/user/cbsync-listen.service` | Listener service |
+| `~/.config/systemd/user/cbsync-serve.service` | Sender service |
 | `/tmp/cbsync-listen.log` | Listener logs |
 | `/tmp/cbsync-serve.log` | Sender logs |
 | `/tmp/clipboard-sync/` | Saved images |
@@ -208,9 +242,9 @@ Images are verified using SHA256 hashes to detect corruption and duplicates.
 
 ## Troubleshooting
 
-### "Connection refused" on laptop
+### "Connection refused" on sender
 
-1. Make sure `cbsync listen` is running on the main Mac
+1. Make sure `cbsync listen` is running on the receiver
 2. Make sure you have an active SSH connection with port forwarding
 3. Check that LocalForward is configured: `grep LocalForward ~/.ssh/config`
 
@@ -218,8 +252,14 @@ Images are verified using SHA256 hashes to detect corruption and duplicates.
 
 Check the logs:
 ```bash
-tail -f /tmp/cbsync-listen.log  # on main Mac
-tail -f /tmp/cbsync-serve.log   # on laptop
+tail -f /tmp/cbsync-listen.log  # on receiver
+tail -f /tmp/cbsync-serve.log   # on sender
+```
+
+On Linux, also check systemd:
+```bash
+systemctl --user status cbsync-listen
+journalctl --user -u cbsync-listen -f
 ```
 
 ### Images not syncing
@@ -228,11 +268,27 @@ tail -f /tmp/cbsync-serve.log   # on laptop
 2. Check if clipboard has an image: `cbsync send` (will error if no image)
 3. Make sure the SSH tunnel is active (requires active SSH session)
 
+### Linux: "No display server available"
+
+The sender (`cbsync serve`) requires a graphical session to access the clipboard:
+- On X11: `DISPLAY` environment variable must be set
+- On Wayland: `WAYLAND_DISPLAY` environment variable must be set
+
+If running headless, only `cbsync listen` will work (to receive images).
+
 ## Requirements
 
-- macOS (uses NSPasteboard for clipboard access)
-- Rust 1.70+ (for building)
-- SSH access between machines
+- **macOS**: Uses NSPasteboard for clipboard access
+- **Linux**: Uses arboard with X11 or Wayland support
+- **Rust 1.70+**: For building from source
+- **SSH access**: Between machines
+
+## Supported Image Formats
+
+- PNG
+- JPEG
+- TIFF
+- GIF
 
 ## License
 
