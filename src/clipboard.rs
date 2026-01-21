@@ -6,7 +6,6 @@
 //! - Write text (file paths) to clipboard
 
 use crate::protocol::ImageFormat;
-use std::sync::atomic::{AtomicIsize, Ordering};
 use thiserror::Error;
 
 #[derive(Error, Debug)]
@@ -22,12 +21,13 @@ pub enum ClipboardError {
     WriteError(String),
 }
 
-/// Tracks the last known clipboard change count
-static LAST_CHANGE_COUNT: AtomicIsize = AtomicIsize::new(-1);
-
 #[cfg(target_os = "macos")]
 mod macos {
     use super::*;
+    use std::sync::atomic::{AtomicIsize, Ordering};
+
+    /// Tracks the last known clipboard change count
+    static LAST_CHANGE_COUNT: AtomicIsize = AtomicIsize::new(-1);
     use objc2::rc::Retained;
     use objc2_app_kit::NSPasteboard;
     use objc2_foundation::{NSData, NSString};
@@ -287,7 +287,7 @@ mod linux {
     /// Write image data to clipboard
     pub fn write_image(data: &[u8], format: &ImageFormat) -> Result<(), ClipboardError> {
         use arboard::ImageData;
-        use image::io::Reader as ImageReader;
+        use image::ImageReader;
 
         if !display_server_available() {
             return Err(ClipboardError::WriteError(
