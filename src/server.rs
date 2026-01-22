@@ -26,15 +26,18 @@ pub struct ServerState {
     recent_hashes: RwLock<HashSet<String>>,
     /// Directory to save images
     save_dir: PathBuf,
+    /// Whether to skip duplicate images
+    skip_duplicates: bool,
 }
 
 impl ServerState {
-    pub fn new(save_dir: PathBuf) -> Self {
+    pub fn new(save_dir: PathBuf, skip_duplicates: bool) -> Self {
         Self {
             images_received: AtomicU64::new(0),
             last_image_time: RwLock::new(None),
             recent_hashes: RwLock::new(HashSet::new()),
             save_dir,
+            skip_duplicates,
         }
     }
 
@@ -55,7 +58,7 @@ impl ServerState {
 }
 
 /// Run the server on the specified port
-pub async fn run(port: Option<u16>) -> Result<(), Box<dyn std::error::Error>> {
+pub async fn run(port: Option<u16>, skip_duplicates: bool) -> Result<(), Box<dyn std::error::Error>> {
     let port = port.unwrap_or(DEFAULT_PORT);
     let addr = format!("127.0.0.1:{}", port);
 
@@ -63,8 +66,11 @@ pub async fn run(port: Option<u16>) -> Result<(), Box<dyn std::error::Error>> {
     let save_dir = get_save_directory()?;
     std::fs::create_dir_all(&save_dir)?;
     info!("Saving images to: {}", save_dir.display());
+    if skip_duplicates {
+        info!("Duplicate detection enabled");
+    }
 
-    let state = Arc::new(ServerState::new(save_dir));
+    let state = Arc::new(ServerState::new(save_dir, skip_duplicates));
     let listener = TcpListener::bind(&addr).await?;
     info!("Listening on {}", addr);
     info!("Waiting for clipboard images...");
@@ -126,8 +132,8 @@ async fn handle_connection(
 async fn process_message(msg: Message, state: &Arc<ServerState>) -> Message {
     match msg {
         Message::Image { hash, format, data } => {
-            // Check for duplicate
-            if state.is_duplicate(&hash).await {
+            // Check for duplicate (only if enabled)
+            if state.skip_duplicates && state.is_duplicate(&hash).await {
                 info!("Ignoring duplicate image: {}", hash);
                 return Message::Ack {
                     hash,

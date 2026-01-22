@@ -30,6 +30,9 @@ pub struct Config {
     pub port: Option<u16>,
     /// SSH host alias for the tunnel (used for setup reference)
     pub ssh_host: Option<String>,
+    /// Skip duplicate images based on content hash (default: false)
+    #[serde(default)]
+    pub skip_duplicates: bool,
 }
 
 fn default_host() -> String {
@@ -42,6 +45,7 @@ impl Default for Config {
             host: default_host(),
             port: None,
             ssh_host: None,
+            skip_duplicates: false,
         }
     }
 }

@@ -162,7 +162,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
         Commands::Listen { port } => {
             info!("Starting cbsync listener on port {}", port);
-            server::run(Some(port)).await?;
+            server::run(Some(port), cfg.skip_duplicates).await?;
         }
 
         Commands::Serve { host, port } => {
@@ -256,6 +256,7 @@ fn show_config(cfg: &Config) -> Result<(), Box<dyn std::error::Error>> {
 
     println!("Connection host: {}", cfg.host());
     println!("Port: {}", cfg.port());
+    println!("Skip duplicates: {}", cfg.skip_duplicates);
 
     if let Some(ref ssh_host) = cfg.ssh_host {
         println!("SSH host: {}", ssh_host);
